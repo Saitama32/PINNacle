@@ -37,7 +37,10 @@ class DQNAgent:
                  train_all_suffixes: bool = False,
                  network_normalization: str = "batchnorm",
                  group_norm_groups: int = 8,
-                 model_snapshot_dir="rl_model_snapshots"):
+                 model_snapshot_dir="rl_model_snapshots",
+                 soft_watkins_lambda: float = 0.95,
+                 soft_watkins_kappa: float = 0.7,
+                 soft_watkins_seq_len: int = 12):
         self.n_observation = n_observation
         self.n_action = n_action
         self.gamma = gamma
@@ -54,6 +57,24 @@ class DQNAgent:
             "_", ""
         )
         self.group_norm_groups = int(group_norm_groups)
+        self.lambda_ = float(soft_watkins_lambda)
+        self.kappa = float(soft_watkins_kappa)
+        self.seq_len = int(soft_watkins_seq_len)
+        if not 0.0 <= self.lambda_ < 1.0:
+            raise ValueError(
+                "soft_watkins_lambda must be in [0, 1), got "
+                f"{soft_watkins_lambda!r}"
+            )
+        if not 0.0 <= self.kappa <= 1.0:
+            raise ValueError(
+                "soft_watkins_kappa must be in [0, 1], got "
+                f"{soft_watkins_kappa!r}"
+            )
+        if self.seq_len < 1:
+            raise ValueError(
+                "soft_watkins_seq_len must be positive, got "
+                f"{soft_watkins_seq_len!r}"
+            )
         self.n_transitions_reinit = n_transitions_reinit
         self.steps_done = 0
         self.epsilon_step_offset = 0
@@ -73,9 +94,6 @@ class DQNAgent:
         self.slot_bootstrap_eps = 0.5
 
         # TD
-        self.lambda_ = 0.95     # λ
-        self.kappa  = 0.7      # tolerance κ (0=жёсткий Watkins)
-        self.seq_len = 12   
 
         # --- TD-нормализация для параметров ---
         self.param_td_running_std = {}   # dict: key -> EMA(std)
@@ -132,6 +150,9 @@ class DQNAgent:
             "train_all_suffixes": self.train_all_suffixes,
             "network_normalization": self.network_normalization,
             "group_norm_groups": self.group_norm_groups,
+            "soft_watkins_lambda": self.lambda_,
+            "soft_watkins_kappa": self.kappa,
+            "soft_watkins_seq_len": self.seq_len,
         }
         if self.exp is not None:
             self.exp.log_parameters(epsilon_and_warmap_params)

@@ -238,6 +238,17 @@ class AgentAblationTests(unittest.TestCase):
         self.assertEqual(tuple(flat.shape), (2, 128))
         self.assertEqual(tuple(representation.shape), (2, 128))
 
+    def test_soft_watkins_coefficients_are_configurable(self):
+        agent = self.make_agent(
+            soft_watkins_lambda=0.8,
+            soft_watkins_kappa=0.6,
+            soft_watkins_seq_len=7,
+        )
+
+        self.assertEqual(agent.lambda_, 0.8)
+        self.assertEqual(agent.kappa, 0.6)
+        self.assertEqual(agent.seq_len, 7)
+
     def test_parameter_head_trains_the_shared_encoder(self):
         optimizer_model = DQN_optim(
             len(OPTIMIZERS),

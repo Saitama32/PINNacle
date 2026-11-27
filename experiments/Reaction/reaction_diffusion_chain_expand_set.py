@@ -70,6 +70,36 @@ def main():
 
     parser.add_argument("--hidden-layers", type=str, default="100*5")
     parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--gamma", type=float, default=0.9)
+    parser.add_argument("--soft-watkins-lambda", type=float, default=0.95)
+    parser.add_argument("--soft-watkins-kappa", type=float, default=0.7)
+    parser.add_argument("--soft-watkins-seq-len", type=int, default=12)
+    parser.add_argument(
+        "--network-normalization",
+        choices=("batchnorm", "groupnorm"),
+        default="groupnorm",
+    )
+    parser.add_argument("--group-norm-groups", type=int, default=8)
+    parser.add_argument(
+        "--train-all-suffixes",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+    )
+    parser.add_argument(
+        "--use-prioritized-replay",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--use-soft-watkins",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--use-trust-region-masking",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--plot-every", type=int, default=2000)
 
@@ -85,7 +115,9 @@ def main():
     args = parser.parse_args()
 
     date_str = time.strftime("%m.%d-%H.%M.%S", time.localtime())
-    save_path = os.path.join(args.out, f"{date_str}-{args.name}")
+    save_path = os.path.join(
+        args.out, f"{date_str}-{args.name}-seed{args.seed}"
+    )
     os.makedirs(save_path, exist_ok=True)
 
     get_model = build_get_model_reaction_diffusion(args.hidden_layers, args.nu, args.rho)
@@ -193,7 +225,7 @@ def main():
         "rl_buffer_size": 10000,
         "rl_batch_size": 32,
         "n_transitions_reinit": 2000,
-        "gamma": 0.9,
+        "gamma": args.gamma,
         "rl_reward_method": "absolute",
         "reward_operator_coeff": 1,
         "reward_boundary_coeff": 1,
@@ -207,9 +239,15 @@ def main():
         "offline_pretrain_iters": 5,
         "include_terminal_starts": True,
         "recompute_chain_rewards": True,
-        "train_all_suffixes": False,
-        "network_normalization": "groupnorm",
-        "group_norm_groups": 8,
+        "train_all_suffixes": args.train_all_suffixes,
+        "use_prioritized_replay": args.use_prioritized_replay,
+        "use_soft_watkins": args.use_soft_watkins,
+        "use_trust_region_masking": args.use_trust_region_masking,
+        "network_normalization": args.network_normalization,
+        "group_norm_groups": args.group_norm_groups,
+        "soft_watkins_lambda": args.soft_watkins_lambda,
+        "soft_watkins_kappa": args.soft_watkins_kappa,
+        "soft_watkins_seq_len": args.soft_watkins_seq_len,
         "policy_evaluation": {
             "enabled": True,
             "every_actions": 100,
@@ -234,6 +272,7 @@ def main():
         "nu": args.nu,
         "rho": args.rho,
         "hidden_layers": args.hidden_layers,
+        "seed": args.seed,
     })
 
     data = dill.dumps(
