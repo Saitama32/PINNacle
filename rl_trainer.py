@@ -508,6 +508,21 @@ def run_deepxde_rl_training(
                         group_norm_groups=rl_agent_params.get(
                             "group_norm_groups", 8
                         ),
+                        soft_watkins_lambda=rl_agent_params.get(
+                            "soft_watkins_lambda", 0.95
+                        ),
+                        soft_watkins_kappa=rl_agent_params.get(
+                            "soft_watkins_kappa", 0.9
+                        ),
+                        soft_watkins_seq_len=rl_agent_params.get(
+                            "soft_watkins_seq_len", 12
+                        ),
+                        correct_optimizer_trace_index=rl_agent_params.get(
+                            "correct_optimizer_trace_index", True
+                        ),
+                        agent_optimizer=rl_agent_params.get(
+                            "agent_optimizer", "soap"
+                        ),
                         exp = rl_agent_params["exp"],
                         model_snapshot_dir=f"{save_path}/rl_model_snapshots")
 
@@ -848,7 +863,9 @@ def train_process_rl(data, save_path, device, seed, rl_agent_params):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     dde.config.set_default_float("float32")
-    # dde.config.set_random_seed(seed)
+    # Seed before constructing the PINN, DQN networks, replay sampling, and
+    # epsilon-greedy policy so one seed controls the complete experiment.
+    dde.config.set_random_seed(int(seed))
 
     payload = dill.loads(data)
 

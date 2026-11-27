@@ -2,6 +2,7 @@
 
 import torch
 import torch.nn as nn
+import torch.optim as optim
 import random
 from collections import deque, namedtuple
 import math
@@ -39,7 +40,12 @@ class DQNAgent:
                  normalize_parameter_contribution: bool = False,
                  network_normalization: str = "batchnorm",
                  group_norm_groups: int = 8,
-                 model_snapshot_dir="rl_model_snapshots"):
+                 model_snapshot_dir="rl_model_snapshots",
+                 soft_watkins_lambda: float = 0.95,
+                 soft_watkins_kappa: float = 0.9,
+                 soft_watkins_seq_len: int = 12,
+                 correct_optimizer_trace_index: bool = True,
+                 agent_optimizer: str = "soap"):
         self.n_observation = n_observation
         self.n_action = n_action
         self.gamma = gamma
@@ -72,6 +78,33 @@ class DQNAgent:
             "_", ""
         )
         self.group_norm_groups = int(group_norm_groups)
+        self.lambda_ = float(soft_watkins_lambda)
+        self.kappa = float(soft_watkins_kappa)
+        self.seq_len = int(soft_watkins_seq_len)
+        if not 0.0 <= self.lambda_ < 1.0:
+            raise ValueError(
+                "soft_watkins_lambda must be in [0, 1), got "
+                f"{soft_watkins_lambda!r}"
+            )
+        if not 0.0 <= self.kappa <= 1.0:
+            raise ValueError(
+                "soft_watkins_kappa must be in [0, 1], got "
+                f"{soft_watkins_kappa!r}"
+            )
+        if self.seq_len < 1:
+            raise ValueError(
+                "soft_watkins_seq_len must be positive, got "
+                f"{soft_watkins_seq_len!r}"
+            )
+        self.correct_optimizer_trace_index = bool(
+            correct_optimizer_trace_index
+        )
+        self.agent_optimizer = str(agent_optimizer).lower()
+        if self.agent_optimizer not in {"adam", "soap"}:
+            raise ValueError(
+                "agent_optimizer must be 'adam' or 'soap', got "
+                f"{agent_optimizer!r}"
+            )
         self.n_transitions_reinit = n_transitions_reinit
         self.steps_done = 0
         self.epsilon_step_offset = 0
@@ -91,9 +124,6 @@ class DQNAgent:
         self.slot_bootstrap_eps = 0.5
 
         # TD
-        self.lambda_ = 0.95     # λ
-        self.kappa  = 0.9      # tolerance κ (0=жёсткий Watkins)
-        self.seq_len = 12   
 
         # --- TD-нормализация для параметров ---
         self.param_td_running_std = {}   # dict: key -> EMA(std)
@@ -164,6 +194,10 @@ class DQNAgent:
             ),
             "network_normalization": self.network_normalization,
             "group_norm_groups": self.group_norm_groups,
+            "correct_optimizer_trace_index": (
+                self.correct_optimizer_trace_index
+            ),
+            "agent_optimizer": self.agent_optimizer,
         }
         if self.exp is not None:
             self.exp.log_parameters(epsilon_and_warmap_params)
@@ -180,8 +214,11 @@ class DQNAgent:
 
         self.reinit_target()
 
-        self.optimizer_opt = SOAP(self.model_optim.parameters(), lr=lr)
-        self.optimizer_params = SOAP(self.model_params.parameters(), lr=lr)
+        optimizer_class = SOAP if self.agent_optimizer == "soap" else optim.Adam
+        self.optimizer_opt = optimizer_class(self.model_optim.parameters(), lr=lr)
+        self.optimizer_params = optimizer_class(
+            self.model_params.parameters(), lr=lr
+        )
 
     @staticmethod
     @contextmanager
@@ -795,8 +832,13 @@ class DQNAgent:
         g_prefix = torch.tensor(1.0, device=self.device)
         for n in range(len(seq)):  # n=0..N-1  => (n+1)-step
             if n > 0:
-                # The (n+1)-step return is gated by the later action at t+n.
-                g_prefix = g_prefix * g_vals[n]
+                # Correct Watkins indexing gates a longer return with the
+                # intervening action at t+n. The legacy branch is retained
+                # only as an explicit ablation of the historical behavior.
+                trace_index = (
+                    n if self.correct_optimizer_trace_index else n - 1
+                )
+                g_prefix = g_prefix * g_vals[trace_index]
             w_n = (1.0 - self.lambda_) * (self.lambda_ ** n) * g_prefix
             G_lambda = G_lambda + w_n * Gn[n]
             sum_w = sum_w + w_n

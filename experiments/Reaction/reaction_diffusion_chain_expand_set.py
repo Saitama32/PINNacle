@@ -31,7 +31,7 @@ experiment.log_parameters(
     {
         "param": "v_1",
         "reward_function": "v_2",
-        "description": "with soap optimizer for agent"
+        "description": "configurable parameter-target ablation"
     }
 )
 
@@ -70,6 +70,67 @@ def main():
 
     parser.add_argument("--hidden-layers", type=str, default="100*5")
     parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--gamma", type=float, default=0.90)
+    parser.add_argument("--soft-watkins-lambda", type=float, default=0.95)
+    parser.add_argument("--soft-watkins-kappa", type=float, default=0.9)
+    parser.add_argument("--soft-watkins-seq-len", type=int, default=12)
+    parser.add_argument(
+        "--correct-optimizer-trace-index",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Use a_{t+n} to gate the (n+1)-step optimizer return. Disable "
+            "only to reproduce the historical a_{t+n-1} indexing."
+        ),
+    )
+    parser.add_argument(
+        "--parameter-target-mode",
+        choices=(
+            "legacy",
+            "global_one_step",
+            "joint_soft_watkins",
+            "per_parameter_soft_watkins",
+        ),
+        default="per_parameter_soft_watkins",
+    )
+    parser.add_argument(
+        "--normalize-parameter-contribution",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Average parameter loss and PER priority over action components.",
+    )
+    parser.add_argument(
+        "--agent-optimizer",
+        choices=("adam", "soap"),
+        default="soap",
+        help="Optimizer used to train the two DQN networks.",
+    )
+    parser.add_argument(
+        "--network-normalization",
+        choices=("batchnorm", "groupnorm"),
+        default="groupnorm",
+    )
+    parser.add_argument("--group-norm-groups", type=int, default=8)
+    parser.add_argument(
+        "--train-all-suffixes",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+    )
+    parser.add_argument(
+        "--use-prioritized-replay",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--use-soft-watkins",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--use-trust-region-masking",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--plot-every", type=int, default=2000)
 
@@ -85,7 +146,9 @@ def main():
     args = parser.parse_args()
 
     date_str = time.strftime("%m.%d-%H.%M.%S", time.localtime())
-    save_path = os.path.join(args.out, f"{date_str}-{args.name}")
+    save_path = os.path.join(
+        args.out, f"{date_str}-{args.name}-seed{args.seed}"
+    )
     os.makedirs(save_path, exist_ok=True)
 
     get_model = build_get_model_reaction_diffusion(args.hidden_layers, args.nu, args.rho)
@@ -193,7 +256,7 @@ def main():
         "rl_buffer_size": 10000,
         "rl_batch_size": 32,
         "n_transitions_reinit": 2000,
-        "gamma": 0.90,
+        "gamma": args.gamma,
         "rl_reward_method": "absolute",
         "reward_operator_coeff": 1,
         "reward_boundary_coeff": 1,
@@ -207,19 +270,31 @@ def main():
         "offline_pretrain_iters": 5,
         "include_terminal_starts": True,
         "recompute_chain_rewards": True,
-        "train_all_suffixes": False,
+        "train_all_suffixes": args.train_all_suffixes,
+        "use_prioritized_replay": args.use_prioritized_replay,
+        "use_soft_watkins": args.use_soft_watkins,
+        "use_trust_region_masking": args.use_trust_region_masking,
         # Parameter-head target:
         # "legacy" — one-step bootstrap through the same optimizer;
         # "global_one_step" — one-step bootstrap through the greedy optimizer;
         # "joint_soft_watkins" — one multi-step trace for the complete action;
         # "per_parameter_soft_watkins" — a separate multi-step trace for
         # each parameter, checking greediness of optimizer + that parameter.
-        "parameter_target_mode": "per_parameter_soft_watkins",
+        "parameter_target_mode": args.parameter_target_mode,
         # True averages parameter loss and its PER-priority contribution over
         # the number of parameter components; False preserves their sum.
-        "normalize_parameter_contribution": True,
-        "network_normalization": "groupnorm",
-        "group_norm_groups": 8,
+        "normalize_parameter_contribution": (
+            args.normalize_parameter_contribution
+        ),
+        "network_normalization": args.network_normalization,
+        "group_norm_groups": args.group_norm_groups,
+        "soft_watkins_lambda": args.soft_watkins_lambda,
+        "soft_watkins_kappa": args.soft_watkins_kappa,
+        "soft_watkins_seq_len": args.soft_watkins_seq_len,
+        "correct_optimizer_trace_index": (
+            args.correct_optimizer_trace_index
+        ),
+        "agent_optimizer": args.agent_optimizer,
         "policy_evaluation": {
             "enabled": True,
             "every_actions": 100,
@@ -244,6 +319,7 @@ def main():
         "nu": args.nu,
         "rho": args.rho,
         "hidden_layers": args.hidden_layers,
+        "seed": args.seed,
     })
 
     data = dill.dumps(

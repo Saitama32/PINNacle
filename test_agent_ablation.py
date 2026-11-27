@@ -172,9 +172,11 @@ class AgentAblationTests(unittest.TestCase):
         self.assertAlmostEqual(float(singleton_horizon), 1.0)
 
     def test_optimizer_soft_watkins_gates_two_step_return_by_next_action(self):
-        agent = self.make_agent()
-        agent.lambda_ = 0.95
-        agent.kappa = 0.9
+        agent = self.make_agent(
+            soft_watkins_lambda=0.95,
+            soft_watkins_kappa=0.9,
+            correct_optimizer_trace_index=True,
+        )
         agent.model_optim = FixedOptimizerQ([0.0, 0.0])
         agent.target_model_optim = FixedOptimizerQ([0.0, 0.0])
         agent._greedy_mask = lambda states, actions: torch.tensor(
@@ -214,6 +216,66 @@ class AgentAblationTests(unittest.TestCase):
         self.assertTrue(torch.allclose(target, expected_target))
         self.assertTrue(torch.allclose(weight_sum, weights.sum()))
         self.assertTrue(torch.allclose(effective_horizon, expected_horizon))
+
+    def test_optimizer_soft_watkins_legacy_index_is_available_for_ablation(self):
+        agent = self.make_agent(
+            soft_watkins_lambda=0.95,
+            soft_watkins_kappa=0.9,
+            correct_optimizer_trace_index=False,
+        )
+        agent.model_optim = FixedOptimizerQ([0.0, 0.0])
+        agent.target_model_optim = FixedOptimizerQ([0.0, 0.0])
+        agent._greedy_mask = lambda states, actions: torch.tensor(
+            [False, True], dtype=torch.bool, device=agent.device
+        )
+        sequence = [
+            Transition(
+                make_state(0.0),
+                make_state(0.1),
+                (1, {"lr": 0, "epochs": 0}),
+                1.0,
+                0,
+                0.0,
+                1,
+            ),
+            Transition(
+                make_state(0.1),
+                make_state(0.2),
+                (0, {"lr": 0, "epochs": 0}),
+                2.0,
+                1,
+                0.0,
+                0,
+            ),
+        ]
+
+        target, weight_sum, effective_horizon = agent._soft_watkins_targets(
+            sequence, gamma=0.9, return_diagnostics=True
+        )
+
+        weights = torch.tensor([0.05, 0.05 * 0.95 * 0.9])
+        returns = torch.tensor([1.0, 1.0 + 0.9 * 2.0])
+        expected_target = (weights * returns).sum() / weights.sum()
+        expected_horizon = (
+            weights * torch.tensor([1.0, 2.0])
+        ).sum() / weights.sum()
+        self.assertTrue(torch.allclose(target, expected_target))
+        self.assertTrue(torch.allclose(weight_sum, weights.sum()))
+        self.assertTrue(torch.allclose(effective_horizon, expected_horizon))
+
+    def test_agent_optimizer_and_soft_watkins_parameters_are_configurable(self):
+        agent = self.make_agent(
+            agent_optimizer="adam",
+            soft_watkins_lambda=0.8,
+            soft_watkins_kappa=0.6,
+            soft_watkins_seq_len=7,
+        )
+
+        self.assertIsInstance(agent.optimizer_opt, torch.optim.Adam)
+        self.assertIsInstance(agent.optimizer_params, torch.optim.Adam)
+        self.assertEqual(agent.lambda_, 0.8)
+        self.assertEqual(agent.kappa, 0.6)
+        self.assertEqual(agent.seq_len, 7)
 
     def test_head_balance_metrics_are_logged_without_changing_update(self):
         experiment = CaptureExperiment()
