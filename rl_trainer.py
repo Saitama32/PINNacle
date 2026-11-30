@@ -850,10 +850,12 @@ def train_process_rl(data, save_path, device, seed, rl_agent_params):
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    dde.config.set_default_float("float32")
-    # Seed before the PINN and DQN networks are constructed and before replay
-    # sampling or epsilon-greedy actions can consume random state.
-    dde.config.set_random_seed(int(seed))
+    random_seed = isinstance(seed, str) and seed.strip().lower() == "random"
+    if not random_seed:
+        dde.config.set_default_float("float32")
+        # Seed before the PINN and DQN networks are constructed and before replay
+        # sampling or epsilon-greedy actions can consume random state.
+        dde.config.set_random_seed(int(seed))
 
     payload = dill.loads(data)
 

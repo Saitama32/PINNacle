@@ -2,7 +2,12 @@
 # Auto-run RL chain and distribute jobs across available GPUs.
 
 SCRIPT="experiments/HeatConductivity/n_dim_states/heat2d_complexgeometry_chain_raw_loss_state.py"
-SEEDS=(4 45)
+SEEDS=("$1" "$2")
+
+if [ -z "${SEEDS[0]}" ] || [ -z "${SEEDS[1]}" ]; then
+    echo "Usage: $0 <seed_gpu0> <seed_gpu1>"
+    exit 1
+fi
 
 run_seed() {
     local gpu="$1"

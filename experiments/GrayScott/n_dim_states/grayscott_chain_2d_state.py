@@ -71,7 +71,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", type=str, default="grayscott_rl")
     parser.add_argument("--device", type=str, default="0")  # "cpu" or cuda index
-    parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--seed", type=str, default="random")
 
     parser.add_argument("--hidden-layers", type=str, default="100*5")
     parser.add_argument("--lr", type=float, default=1e-3)

@@ -68,7 +68,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", type=str, default="burgers2d_rl")
     parser.add_argument("--device", type=str, default="0")
-    parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--seed", type=str, default="random")
     parser.add_argument("--hidden-layers", type=str, default="100*5")
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--log-every", type=int, default=100)

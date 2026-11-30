@@ -64,7 +64,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", type=str, default="heat2d_complexgeometry_rl")
     parser.add_argument("--device", type=str, default="0")
-    parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--seed", type=str, default="random")
     parser.add_argument("--hidden-layers", type=str, default="100*5")
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--log-every", type=int, default=100)
@@ -199,7 +199,7 @@ def main():
         "lr": 1e-3,
         "exp": experiment,
         "log_key": False,
-        "proj_name": "rlpinn_heat2d_complexgeometry_rebuild_buffer_3_dim",
+        "proj_name": "rlpinn-heat2d-complexgeometry-rebuild-buffer-3-dim",
         "recover_current_loss_from_solver_models": True,
         "recompute_chain_rewards": True,
         "offline_pretrain_steps": 500,
