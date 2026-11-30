@@ -1,0 +1,54 @@
+#!/bin/bash
+# Rebuild GrayScott raw-loss-state buffers from two source experiment batches and distribute jobs across GPUs.
+
+SCRIPT="experiments/GrayScott/n_dim_states/grayscott_raw_loss_chain.py"
+SOURCE_EXPERIMENT_KEYS_GPU0="$1"
+SOURCE_EXPERIMENT_KEYS_GPU1="$2"
+SOURCE_PROJECT_NAME="$3"
+TARGET_PROJECT_NAME="$4"
+NUM_WORKERS="$5"
+
+if [ -z "$SOURCE_EXPERIMENT_KEYS_GPU0" ] || [ -z "$SOURCE_EXPERIMENT_KEYS_GPU1" ] || [ -z "$SOURCE_PROJECT_NAME" ] || [ -z "$TARGET_PROJECT_NAME" ] || [ -z "$NUM_WORKERS" ]; then
+    echo "Usage: $0 <gpu0_keys_csv> <gpu1_keys_csv> <source_project_name> <target_project_name> <num_workers>"
+    exit 1
+fi
+
+IFS=',' read -ra GPU0_KEYS <<< "$SOURCE_EXPERIMENT_KEYS_GPU0"
+IFS=',' read -ra GPU1_KEYS <<< "$SOURCE_EXPERIMENT_KEYS_GPU1"
+
+cleanup() {
+    jobs -pr | xargs -r kill
+}
+trap cleanup INT TERM EXIT
+
+NUM_GPUS=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
+
+echo "Detected GPUs: $NUM_GPUS"
+echo "GPU0 batch size: ${#GPU0_KEYS[@]}"
+echo "GPU1 batch size: ${#GPU1_KEYS[@]}"
+echo "Source project: $SOURCE_PROJECT_NAME"
+echo "Target project: $TARGET_PROJECT_NAME"
+echo "Num workers: $NUM_WORKERS"
+
+if [ "$NUM_GPUS" -eq 0 ]; then
+    echo "No CUDA devices found. Exiting."
+    exit 1
+fi
+
+if [ "$NUM_GPUS" -eq 1 ]; then
+    echo "Launching 2 processes on one GPU..."
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --source-project-name "$SOURCE_PROJECT_NAME" --target-project-name "$TARGET_PROJECT_NAME" --out "transitions_rebuilt/grayscott_raw_loss/gpu_0" --num-workers "$NUM_WORKERS" --source-experiment-keys "${GPU0_KEYS[@]}" &
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --source-project-name "$SOURCE_PROJECT_NAME" --target-project-name "$TARGET_PROJECT_NAME" --out "transitions_rebuilt/grayscott_raw_loss/gpu_1" --num-workers "$NUM_WORKERS" --source-experiment-keys "${GPU1_KEYS[@]}" &
+elif [ "$NUM_GPUS" -eq 2 ]; then
+    echo "Launching 1 process on each of two GPUs..."
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --source-project-name "$SOURCE_PROJECT_NAME" --target-project-name "$TARGET_PROJECT_NAME" --out "transitions_rebuilt/grayscott_raw_loss/gpu_0" --num-workers "$NUM_WORKERS" --source-experiment-keys "${GPU0_KEYS[@]}" &
+    CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" --source-project-name "$SOURCE_PROJECT_NAME" --target-project-name "$TARGET_PROJECT_NAME" --out "transitions_rebuilt/grayscott_raw_loss/gpu_1" --num-workers "$NUM_WORKERS" --source-experiment-keys "${GPU1_KEYS[@]}" &
+else
+    echo "More than 2 GPUs detected; using first two."
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --source-project-name "$SOURCE_PROJECT_NAME" --target-project-name "$TARGET_PROJECT_NAME" --out "transitions_rebuilt/grayscott_raw_loss/gpu_0" --num-workers "$NUM_WORKERS" --source-experiment-keys "${GPU0_KEYS[@]}" &
+    CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" --source-project-name "$SOURCE_PROJECT_NAME" --target-project-name "$TARGET_PROJECT_NAME" --out "transitions_rebuilt/grayscott_raw_loss/gpu_1" --num-workers "$NUM_WORKERS" --source-experiment-keys "${GPU1_KEYS[@]}" &
+fi
+
+wait
+trap - INT TERM EXIT
+echo "All processes finished."
