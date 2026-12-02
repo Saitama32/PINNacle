@@ -100,6 +100,18 @@ def main():
         help="Average parameter loss and PER priority over action components.",
     )
     parser.add_argument(
+        "--optimizer-loss-weight",
+        type=float,
+        default=1.0,
+        help="Multiplier for the optimizer-head loss.",
+    )
+    parser.add_argument(
+        "--parameter-loss-weight",
+        type=float,
+        default=1.0,
+        help="Multiplier for the parameter-head loss.",
+    )
+    parser.add_argument(
         "--agent-optimizer",
         choices=("adam", "soap"),
         default="soap",
@@ -286,6 +298,10 @@ def main():
         "normalize_parameter_contribution": (
             args.normalize_parameter_contribution
         ),
+        # These weights affect backpropagation only. TD targets and PER
+        # priorities keep their existing unweighted definitions.
+        "optimizer_loss_weight": args.optimizer_loss_weight,
+        "parameter_loss_weight": args.parameter_loss_weight,
         "network_normalization": args.network_normalization,
         "group_norm_groups": args.group_norm_groups,
         "soft_watkins_lambda": args.soft_watkins_lambda,

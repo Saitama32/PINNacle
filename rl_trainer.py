@@ -502,6 +502,12 @@ def run_deepxde_rl_training(
                         normalize_parameter_contribution=rl_agent_params.get(
                             "normalize_parameter_contribution", False
                         ),
+                        optimizer_loss_weight=rl_agent_params.get(
+                            "optimizer_loss_weight", 1.0
+                        ),
+                        parameter_loss_weight=rl_agent_params.get(
+                            "parameter_loss_weight", 1.0
+                        ),
                         network_normalization=rl_agent_params.get(
                             "network_normalization", "batchnorm"
                         ),

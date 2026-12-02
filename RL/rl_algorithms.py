@@ -38,6 +38,8 @@ class DQNAgent:
                  train_all_suffixes: bool = False,
                  parameter_target_mode: str = "legacy",
                  normalize_parameter_contribution: bool = False,
+                 optimizer_loss_weight: float = 1.0,
+                 parameter_loss_weight: float = 1.0,
                  network_normalization: str = "batchnorm",
                  group_norm_groups: int = 8,
                  model_snapshot_dir="rl_model_snapshots",
@@ -74,6 +76,19 @@ class DQNAgent:
         self.normalize_parameter_contribution = bool(
             normalize_parameter_contribution
         )
+        self.optimizer_loss_weight = float(optimizer_loss_weight)
+        self.parameter_loss_weight = float(parameter_loss_weight)
+        for weight_name, weight_value in (
+            ("optimizer_loss_weight", self.optimizer_loss_weight),
+            ("parameter_loss_weight", self.parameter_loss_weight),
+        ):
+            if not math.isfinite(weight_value) or weight_value < 0.0:
+                raise ValueError(
+                    f"{weight_name} must be finite and non-negative, got "
+                    f"{weight_value!r}"
+                )
+        if self.optimizer_loss_weight == 0.0 and self.parameter_loss_weight == 0.0:
+            raise ValueError("At least one DQN loss weight must be positive")
         self.network_normalization = str(network_normalization).lower().replace(
             "_", ""
         )
@@ -192,6 +207,8 @@ class DQNAgent:
             "normalize_parameter_contribution": (
                 self.normalize_parameter_contribution
             ),
+            "optimizer_loss_weight": self.optimizer_loss_weight,
+            "parameter_loss_weight": self.parameter_loss_weight,
             "network_normalization": self.network_normalization,
             "group_norm_groups": self.group_norm_groups,
             "correct_optimizer_trace_index": (
@@ -1149,7 +1166,11 @@ class DQNAgent:
                 encoder_grad_norm_param
                 / max(encoder_grad_norm_optim, self.tr_eps)
             )
-            (loss_opt + loss_param).backward()
+            total_loss = (
+                self.optimizer_loss_weight * loss_opt
+                + self.parameter_loss_weight * loss_param
+            )
+            total_loss.backward()
             torch.nn.utils.clip_grad_norm_(self.model_optim.parameters(), 10.0)
             torch.nn.utils.clip_grad_norm_(self.model_params.parameters(), 10.0)
             self.optimizer_opt.step()
@@ -1277,7 +1298,7 @@ class DQNAgent:
 
             print(f"Loss for params: {loss_param}")
             print(f"Loss for optim: {loss_opt}")
-            print(f"Loss for both: {loss_opt + loss_param}")
+            print(f"Weighted loss for both: {total_loss}")
 
             all_rewards.append(reward.detach().cpu())
             all_dones.append(done_raw.detach().cpu())
