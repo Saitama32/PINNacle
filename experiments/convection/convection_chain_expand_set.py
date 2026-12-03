@@ -1,6 +1,7 @@
 # run_convection_rl.py
 import os
 import sys
+import argparse
 
 os.environ["DDEBACKEND"] = "pytorch"
 
@@ -9,13 +10,29 @@ sys.path.append(project_root)
 
 from comet_config import start_comet_experiment
 
+DEFAULT_BETA = 50.0
+
+# Parse only beta before importing ML libraries so Comet can initialize first.
+_bootstrap_parser = argparse.ArgumentParser(add_help=False)
+_bootstrap_parser.add_argument("--beta", type=float, default=DEFAULT_BETA)
+_bootstrap_args, _ = _bootstrap_parser.parse_known_args()
+beta_label = f"{_bootstrap_args.beta:g}"
+
 experiment = start_comet_experiment(
-    project_name="rlpinn-convection-beta50-optimization-expand-set",
+    project_name=f"rlpinn-convection-beta{beta_label}-tolerance-expand-set",
+)
+experiment.log_parameters(
+    {
+        "param": "v_1",
+        "reward_function": "v_2",
+        "description": (
+            f"farm_transitions_convection_beta{beta_label}_basic_RL_optimizer"
+        ),
+    }
 )
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 import time
-import argparse
 import dill
 import numpy as np
 import torch
@@ -25,15 +42,6 @@ from src.pde.convection import Convection1D
 from src.utils.args import parse_hidden_layers
 from src.utils.callbacks import TesterCallback, PlotCallback, LossCallback
 from rl_trainer import train_process_rl
-
-experiment.log_parameters(
-    {
-        "param": "v_1",
-        "reward_function": "v_2",
-        "description": "farm_transitions_convection_beta50_basic_RL_optimizer",
-    }
-)
-
 
 def build_get_model_convection(
     hidden_layers: str,
@@ -69,7 +77,7 @@ def build_get_model_convection(
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--name", type=str, default="convection_beta50_rl")
+    parser.add_argument("--name", type=str, default=None)
     parser.add_argument("--device", type=str, default="0")
     parser.add_argument("--seed", type=int, default=1234)
 
@@ -78,7 +86,7 @@ def main():
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--plot-every", type=int, default=2000)
 
-    parser.add_argument("--beta", type=float, default=50.0)
+    parser.add_argument("--beta", type=float, default=DEFAULT_BETA)
     parser.add_argument("--x-min", type=float, default=0.0)
     parser.add_argument("--x-max", type=float, default=2 * np.pi)
     parser.add_argument("--t-min", type=float, default=0.0)
@@ -94,8 +102,10 @@ def main():
 
     args = parser.parse_args()
 
+    run_name = args.name or f"convection_beta{beta_label}_rl"
+
     date_str = time.strftime("%m.%d-%H.%M.%S", time.localtime())
-    save_path = os.path.join(args.out, f"{date_str}-{args.name}")
+    save_path = os.path.join(args.out, f"{date_str}-{run_name}")
     os.makedirs(save_path, exist_ok=True)
 
     pde_kwargs = {
@@ -228,7 +238,9 @@ def main():
         "lr": args.lr,
         "exp": experiment,
         "log_key": False,
-        "proj_name": "rlpinn-convection-beta50-tolerance-expand-set",
+        "proj_name": (
+            f"rlpinn-convection-beta{beta_label}-tolerance-expand-set"
+        ),
     }
 
     experiment.log_parameters(
