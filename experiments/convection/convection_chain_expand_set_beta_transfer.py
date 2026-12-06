@@ -100,7 +100,9 @@ def main():
     args = parser.parse_args()
 
     date_str = time.strftime("%m.%d-%H.%M.%S", time.localtime())
-    save_path = os.path.join(args.out, f"{date_str}-{args.name}")
+    save_path = os.path.join(
+        args.out, f"{date_str}-{args.name}-seed{args.seed}"
+    )
     os.makedirs(save_path, exist_ok=True)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -275,6 +277,8 @@ def main():
             "t_min": args.t_min,
             "t_max": args.t_max,
             "hidden_layers": args.hidden_layers,
+            "run_name": args.name,
+            "seed": args.seed,
         }
     )
 
