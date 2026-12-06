@@ -249,6 +249,7 @@ def main(seed_override=None):
     comparison_params = {
         "seed": args.seed,
         "total_epochs": 7000,
+        "stop_on_pso_stagnation": True,
         "experiment_key": args.exp_key,
         "agent_model_step": args.model_step,
         "multi_pde_comparison": True,

@@ -279,6 +279,8 @@ def run_deepxde_rl_training(
         prev_reward = -1.0
         last_opt = None
         same_opt_streak = 0
+        previous_action_type = None
+        previous_train_loss = None
         optimizers_history = []
         rl_penalty = 0
         total_reward = 0.0
@@ -386,8 +388,25 @@ def run_deepxde_rl_training(
             train_loss = _extract_weighted_train_loss(model)
             transition_ready = False
 
+            pso_stagnation = (
+                comparison_params is not None
+                and comparison_params.get("stop_on_pso_stagnation", False)
+                and action["type"] == "PSO"
+                and previous_action_type == "PSO"
+                and previous_train_loss is not None
+                and abs(train_loss - previous_train_loss)
+                    <= rl_agent_params.get("min_loss_change", 1e-7)
+            )
+
             print(f"Operator RMSE: {rmse}, Boundary RMSE: {b_rmse}")
             print(f"Weighted train loss: {train_loss}")
+
+            if pso_stagnation:
+                print(
+                    "PSO stagnation detected for two consecutive steps; "
+                    "stopping trajectory before the epoch budget."
+                )
+                rl_penalty = -1
 
             if np.isfinite(train_loss):
                 env.solver_models = solver_models
@@ -422,6 +441,8 @@ def run_deepxde_rl_training(
                     rl_agent.optim_(iters=rl_agent_params["agent_update_iters"])
 
                 total_reward += float(reward_shaped.item())
+                previous_action_type = action["type"]
+                previous_train_loss = train_loss
             else:
                 done = -1
                 reward_shaped = torch.tensor(-10.0, device=device)
@@ -468,6 +489,8 @@ def run_deepxde_rl_training(
             
             if transition_ready:
                 state = next_state
+                if pso_stagnation:
+                    break
             else:
                 break
 
