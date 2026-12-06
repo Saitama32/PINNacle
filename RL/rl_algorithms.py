@@ -115,6 +115,12 @@ class DQNAgent:
         else:
             self.replay_buffer = UniformReplayBuffer(memory_size)
 
+        # Multi-task training keeps one physical replay buffer per task while
+        # sharing the DQN and its optimizers.  ``replay_buffer`` remains as a
+        # compatibility alias for the historical single-task API.
+        self.replay_buffers = {"default": self.replay_buffer}
+        self._replay_quota_cursor = 0
+
         # --- Success replay (один буфер, логическая подселекция) ---
         # Доля последовательностей, которые берем из успешных эпизодов
         self.success_frac = success_frac         # например, 30% батча
@@ -238,9 +244,67 @@ class DQNAgent:
             opt_model_i=detach_item(transition.opt_model_i)
         )
     
-    def push_memory(self, rl_params, priority=None):
+    def new_replay_buffer(self, capacity=None):
+        """Create an empty replay buffer with this agent's replay settings."""
+        capacity = self.replay_buffer.capacity if capacity is None else int(capacity)
+        if self.use_prioritized_replay:
+            buffer = PrioritizedReplayBuffer(capacity, alpha=self.per_alpha)
+        else:
+            buffer = UniformReplayBuffer(capacity)
+        buffer.success_threshold = self.success_reward_threshold
+        return buffer
+
+    def set_replay_buffers(self, replay_buffers):
+        """Install task-specific replay buffers in deterministic task order."""
+        replay_buffers = dict(replay_buffers)
+        if not replay_buffers:
+            raise ValueError("At least one replay buffer is required")
+        if any(not isinstance(task_id, str) or not task_id for task_id in replay_buffers):
+            raise ValueError("Replay buffer task IDs must be non-empty strings")
+        for buffer in replay_buffers.values():
+            buffer.success_threshold = self.success_reward_threshold
+        self.replay_buffers = replay_buffers
+        self.replay_buffer = next(iter(replay_buffers.values()))
+        self._replay_quota_cursor = 0
+
+    def replay_batch_quotas(self, batch_size=None):
+        """Return an equal, rotating split of a global batch across tasks."""
+        batch_size = self.batch_size if batch_size is None else int(batch_size)
+        task_ids = list(self.replay_buffers)
+        if batch_size < len(task_ids):
+            raise ValueError(
+                f"batch_size({batch_size}) must be at least the number of "
+                f"tasks({len(task_ids)})"
+            )
+        base, remainder = divmod(batch_size, len(task_ids))
+        quotas = {task_id: base for task_id in task_ids}
+        for offset in range(remainder):
+            index = (self._replay_quota_cursor + offset) % len(task_ids)
+            quotas[task_ids[index]] += 1
+        if remainder:
+            self._replay_quota_cursor = (
+                self._replay_quota_cursor + remainder
+            ) % len(task_ids)
+        return quotas
+
+    def replay_ready(self, minimum_per_task=1):
+        minimum_per_task = int(minimum_per_task)
+        return all(
+            len(buffer) >= minimum_per_task
+            for buffer in self.replay_buffers.values()
+        )
+
+    def push_memory(self, rl_params, priority=None, task_id=None):
         tr = self.detach_transition(Transition(*rl_params))
-        self.replay_buffer.push(
+        if task_id is None:
+            if len(self.replay_buffers) != 1:
+                raise ValueError("task_id is required when multiple replay buffers are active")
+            task_id = next(iter(self.replay_buffers))
+        try:
+            replay_buffer = self.replay_buffers[task_id]
+        except KeyError as exc:
+            raise KeyError(f"Unknown replay task_id: {task_id!r}") from exc
+        replay_buffer.push(
             tr.state, tr.next_state, tr.action, tr.reward, tr.done, tr.model_reward, tr.opt_model_i, coeff=1.5
         )
 
@@ -346,7 +410,9 @@ class DQNAgent:
         ).clamp_max(sorted_values.numel() - 1)
         return sorted_values[index]
 
-    def _sample_sequences(self, batch_size, L, uniform: bool, beta=None):
+    def _sample_sequences_from_buffer(
+        self, rb, batch_size, L, uniform: bool, beta=None
+    ):
         """
         Сэмплируем последовательности из буфера.
         - При uniform=True (warmup) берём только обычные sequence-выборки.
@@ -355,8 +421,6 @@ class DQNAgent:
             * часть батча из успешных эпизодов (success_sequences),
               если такие есть и success_frac > 0.
         """
-        rb = self.replay_buffer
-
         # --- Warmup: только uniform-выборка ---
         # PER warmup deliberately excludes success replay. In the no-PER
         # ablation uniform sampling is the main policy, so success replay is
@@ -488,6 +552,85 @@ class DQNAgent:
 
         return seqs_all, idxs_cat, isw_cat, multiplicity_cat, logical_seqs
 
+    def _sample_sequences(self, batch_size, L, uniform: bool, beta=None):
+        """Sample a task-balanced global batch from all replay buffers.
+
+        PER and success replay remain local to each task.  The returned local
+        indexes are accompanied by a task ID for routing priority updates back
+        to the source buffer.
+        """
+        quotas = self.replay_batch_quotas(batch_size)
+        seqs_all = []
+        idxs_all = []
+        isw_all = []
+        multiplicity_all = []
+        logical_seqs_all = []
+        sample_task_ids = []
+
+        for task_id, quota in quotas.items():
+            if quota <= 0:
+                continue
+            replay_buffer = self.replay_buffers[task_id]
+            if len(replay_buffer) == 0:
+                raise RuntimeError(f"Replay buffer {task_id!r} is empty")
+            (
+                task_seqs,
+                task_idxs,
+                task_isw,
+                task_multiplicity,
+                task_logical_seqs,
+            ) = self._sample_sequences_from_buffer(
+                replay_buffer,
+                quota,
+                L,
+                uniform=uniform,
+                beta=beta,
+            )
+            seqs_all.extend(task_seqs)
+            idxs_all.append(task_idxs.to(torch.long))
+            isw_all.append(task_isw.to(self.device))
+            multiplicity_all.append(task_multiplicity.to(self.device))
+            logical_seqs_all.extend(task_logical_seqs)
+            sample_task_ids.extend([task_id] * len(task_seqs))
+
+        if not seqs_all:
+            raise RuntimeError("No replay sequences were sampled")
+
+        return (
+            seqs_all,
+            torch.cat(idxs_all, dim=0),
+            torch.cat(isw_all, dim=0),
+            torch.cat(multiplicity_all, dim=0),
+            logical_seqs_all,
+            sample_task_ids,
+        )
+
+    def _update_sampled_priorities(self, task_ids, idxs, priorities):
+        """Update PER priorities using task-local replay indexes."""
+        if not self.use_prioritized_replay:
+            return
+        if len(task_ids) != len(idxs) or len(task_ids) != len(priorities):
+            raise ValueError("Priority routing metadata has inconsistent lengths")
+
+        for task_id in dict.fromkeys(task_ids):
+            positions = [
+                position
+                for position, sampled_task_id in enumerate(task_ids)
+                if sampled_task_id == task_id
+            ]
+            position_tensor = torch.tensor(
+                positions, dtype=torch.long, device=idxs.device
+            )
+            task_idxs = idxs.index_select(0, position_tensor)
+            task_priorities = priorities.index_select(0, position_tensor)
+            if self.train_all_suffixes:
+                task_idxs, task_priorities = self._aggregate_priorities_by_index(
+                    task_idxs, task_priorities, self.tr_eps
+                )
+            self.replay_buffers[task_id].update_priorities(
+                task_idxs.detach().cpu(), task_priorities.detach().cpu()
+            )
+
     
 
     def _greedy_mask(self, s_batch, a_batch):
@@ -591,7 +734,7 @@ class DQNAgent:
         chain_mc_metric_values = defaultdict(list)
 
         for _ in range(iters):
-            if len(self.replay_buffer) < self.batch_size:
+            if not self.replay_ready(minimum_per_task=1):
                 break
 
             if self.warmup_active:
@@ -601,6 +744,7 @@ class DQNAgent:
                     is_w,
                     multiplicity_weights,
                     logical_seqs,
+                    sample_task_ids,
                 ) = self._sample_sequences(
                     self.batch_size, self.seq_len, uniform=True, beta=None
                 )
@@ -612,6 +756,7 @@ class DQNAgent:
                     is_w,
                     multiplicity_weights,
                     logical_seqs,
+                    sample_task_ids,
                 ) = self._sample_sequences(
                     self.batch_size,
                     self.seq_len,
@@ -743,15 +888,9 @@ class DQNAgent:
                     )
                     td_param_abs = td_param_abs * tr_keep + self.tr_eps
                     new_priors = td_opt_abs + td_param_abs
-                if self.train_all_suffixes:
-                    unique_idxs, unique_priors = self._aggregate_priorities_by_index(
-                        idxs, new_priors, self.tr_eps
-                    )
-                    self.replay_buffer.update_priorities(
-                        unique_idxs, unique_priors
-                    )
-                else:
-                    self.replay_buffer.update_priorities(idxs, new_priors.cpu())
+                self._update_sampled_priorities(
+                    sample_task_ids, idxs, new_priors
+                )
 
             if self.warmup_active:
                 self.warmup_updates_done += 1
