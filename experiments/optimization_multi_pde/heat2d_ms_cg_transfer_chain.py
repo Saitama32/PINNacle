@@ -51,6 +51,7 @@ def main():
     parser.add_argument("--n-trajectories", type=int, default=1000)
     parser.add_argument("--offline-pretrain-steps", type=int, default=500)
     parser.add_argument("--rl-buffer-size", type=int, default=10000)
+    parser.add_argument("--buffer-num-workers", type=int, default=3)
     parser.add_argument("--n-save-models", type=int, default=10)
     parser.add_argument("--out", default="runs_multi_task")
     parser.add_argument("--cg-datapath", default="ref/heat_complex.dat")
@@ -226,6 +227,7 @@ def main():
     rl_agent_params = {
         "n_trajectories": args.n_trajectories,
         "rl_buffer_size": args.rl_buffer_size,
+        "num_workers": args.buffer_num_workers,
         "rl_batch_size": 32,
         "n_transitions_reinit": 2000,
         "gamma": 0.9,

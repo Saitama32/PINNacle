@@ -1147,6 +1147,7 @@ def run_multi_task_deepxde_rl_training(
             new_tol=params.get("new_tol", False),
             use_log_state=params.get("log_key", False),
             proj_name=params.get("proj_name"),
+            num_workers=rl_agent_params.get("num_workers"),
             reset_success_done_to_failure=params.get(
                 "reset_success_done_to_failure", False
             ),
