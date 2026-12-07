@@ -289,6 +289,7 @@ def run_deepxde_rl_training(
         f'\nStarting trajectory {idx_traj + 1}/{rl_agent_params["n_trajectories"]} ' +
         'with a new initial point.')
         done = 0
+        stop_comparison_run = False
 
         for t in itertools.count():
             if getattr(model, "stop_training", False):
@@ -407,6 +408,7 @@ def run_deepxde_rl_training(
                     "stopping trajectory before the epoch budget."
                 )
                 rl_penalty = -1
+                stop_comparison_run = True
 
             if np.isfinite(train_loss):
                 env.solver_models = solver_models
@@ -508,6 +510,10 @@ def run_deepxde_rl_training(
 
         if comparison_budget_exhausted:
             print("Stopping comparison run: global epoch budget exhausted.")
+            break
+
+        if stop_comparison_run:
+            print("Stopping comparison run: PSO stagnation detected.")
             break
 
         # if done == 1:
