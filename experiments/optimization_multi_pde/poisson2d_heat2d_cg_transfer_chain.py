@@ -173,8 +173,8 @@ def main():
             cg_rec,
             "rlpinn-heat-2d-cg-tolerance",
             0.02614,
-            True,
             False,
+            True,
         ),
     ]
     for (
