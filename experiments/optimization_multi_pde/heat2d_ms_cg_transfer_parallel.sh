@@ -24,13 +24,13 @@ if [ "$NUM_GPUS" -eq 0 ]; then
 elif [ "$NUM_GPUS" -eq 1 ]; then
     CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" "$@" --seed "$RUN_SEED_0" &
     PID_0=$!
-    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" "$@" --seed "$RUN_SEED_1" &
-    PID_1=$!
+    # CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" "$@" --seed "$RUN_SEED_1" &
+    # PID_1=$!
 else
     CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" "$@" --seed "$RUN_SEED_0" &
     PID_0=$!
-    CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" "$@" --seed "$RUN_SEED_1" &
-    PID_1=$!
+    # CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" "$@" --seed "$RUN_SEED_1" &
+    # PID_1=$!
 fi
 
 STATUS=0
