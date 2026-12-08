@@ -9,12 +9,36 @@ STEP_1=2002
 EXP_KEY_2="88a05788e04e476c9d235767fc924def"
 STEP_2=2000
 
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --exp-key-1)
+            EXP_KEY_1="$2"
+            shift 2
+            ;;
+        --exp-key-2)
+            EXP_KEY_2="$2"
+            shift 2
+            ;;
+        --exp-key)
+            EXP_KEY_1="$2"
+            EXP_KEY_2="$2"
+            shift 2
+            ;;
+        *)
+            echo "Unknown argument: $1"
+            exit 1
+            ;;
+    esac
+done
+
 
 # Detect available GPUs
 NUM_GPUS=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
 
 echo "Detected GPUs: $NUM_GPUS"
 echo "log_key: $LOG_KEY_FOR_NEW_STATE"
+echo "exp_key_1: $EXP_KEY_1"
+echo "exp_key_2: $EXP_KEY_2"
 
 if [ "$NUM_GPUS" -eq 0 ]; then
     echo "No CUDA devices found. Exiting."
