@@ -220,6 +220,7 @@ def main():
                 "new_tol": new_tol,
                 "log_key": False,
                 "recompute_chain_rewards": True,
+                "set_reward_from_next_loss": task_id == "heat2d_cg",
                 "max_exps_last": 200,
                 "duration_grater_hours": 0.0 if task_id == "heat2d_cg" else 0.07,
             },
