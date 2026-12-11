@@ -159,21 +159,22 @@ def main():
     )
     tasks = []
     task_specs = [
-        (
-            "poisson_boltzmann_2d",
-            pb,
-            pb_rec,
-            "rlpinn-poisson-boltzmann2d-loss-chain-tolerance",
-            0.039669186,
-            False,
-            True,
-        ),
+
         (
             "heat2d_cg",
             cg,
             cg_rec,
             "rlpinn-heat-2d-cg-tolerance-corrected",
             0.02614,
+            False,
+            True,
+        ),
+        (
+            "poisson_boltzmann_2d",
+            pb,
+            pb_rec,
+            "rlpinn-poisson-boltzmann2d-loss-chain-tolerance",
+            0.039669186,
             False,
             True,
         ),
