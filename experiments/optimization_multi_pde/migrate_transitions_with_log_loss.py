@@ -54,6 +54,10 @@ class Item:
     source_row: int | None
 
 
+class UnmatchedExperimentError(ValueError):
+    """A source experiment cannot be matched to the log table safely."""
+
+
 def args_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--table", type=Path, required=True, help="Log CSV (; separated) or XLSX")
@@ -66,6 +70,8 @@ def args_parser() -> argparse.ArgumentParser:
     parser.add_argument("--optimizer-config", type=Path, help="JSON optimizer grid, in action-index order")
     parser.add_argument("--dry-run", action="store_true", help="Download and validate, but do not upload")
     parser.add_argument("--experiment-key", action="append", default=[], help="Limit to a key; repeatable")
+    parser.add_argument("--skip-unmatched-experiments", action="store_true",
+                        help="Skip an entire experiment if a transition cannot be matched to the table")
     parser.add_argument("--allow-unsafe-pickle", action="store_true", help="Trusted legacy .pt files only")
     return parser
 
@@ -193,10 +199,12 @@ def match_row(
     if exact:
         candidates = exact
     if not candidates:
-        raise ValueError(f"No CSV row for action={action}, reward={reward}, chain={chain}")
+        raise UnmatchedExperimentError(f"No CSV row for action={action}, reward={reward}, chain={chain}")
     losses = {finite_float(rows[index]["loss"]) for index in candidates}
     if len(losses) != 1:
-        raise ValueError(f"Ambiguous CSV rows {[index + 2 for index in candidates]} with different losses: {losses}")
+        raise UnmatchedExperimentError(
+            f"Ambiguous CSV rows {[index + 2 for index in candidates]} with different losses: {losses}"
+        )
     return min(candidates)
 
 
@@ -213,7 +221,7 @@ def prepare_experiment(
     if len(steps) != len(set(steps)):
         raise ValueError(f"Duplicate transition steps in experiment {exp.id}")
     if assets and not available:
-        raise ValueError(f"No CSV rows for experiment {exp.id} ({prefix})")
+        raise UnmatchedExperimentError(f"No CSV rows for experiment {exp.id} ({prefix})")
     chain: list[tuple[str, int, Decimal]] = []
     result: list[Item] = []
     for asset, cache_path in iter_cached_assets(exp, assets, cache_dir, num_download_workers):
@@ -222,7 +230,12 @@ def prepare_experiment(
         chain.append(action)
         current = transition.get("current_loss")
         if current is None:
-            index = match_row(rows, available, action, tuple(chain), finite_float(transition["reward"]))
+            try:
+                index = match_row(rows, available, action, tuple(chain), finite_float(transition["reward"]))
+            except UnmatchedExperimentError as exc:
+                raise UnmatchedExperimentError(
+                    f"{asset['fileName']}: {exc}"
+                ) from exc
             available.remove(index)
             loss, row_number = finite_float(rows[index]["loss"]), index + 2
         else:
@@ -262,14 +275,24 @@ def main() -> None:
         raise ValueError("No source experiments found")
     print(f"Preflight: {len(experiments)} experiments, {len(rows)} table rows")
     plan: list[tuple[Any, list[Item]]] = []
+    skipped: list[tuple[str, str]] = []
     for exp in experiments:
-        items = prepare_experiment(
-            exp, rows, args.cache_dir, config, args.allow_unsafe_pickle,
-            args.num_download_workers,
-        )
+        try:
+            items = prepare_experiment(
+                exp, rows, args.cache_dir, config, args.allow_unsafe_pickle,
+                args.num_download_workers,
+            )
+        except UnmatchedExperimentError as exc:
+            if not args.skip_unmatched_experiments:
+                raise
+            skipped.append((str(exp.id), str(exc)))
+            print(f"  SKIPPED {exp.id}: {exc}", flush=True)
+            continue
         print(f"  {exp.id}: {len(items)} transitions, {sum(item.loss is not None for item in items)} patched")
         plan.append((exp, items))
-    print("Preflight passed; every missing current_loss has an unambiguous CSV source.")
+    print(f"Preflight passed: {len(plan)} complete experiments, {len(skipped)} skipped.")
+    if not plan:
+        raise ValueError("No complete experiments to migrate; nothing was uploaded")
     if args.dry_run:
         return
 
