@@ -1141,6 +1141,7 @@ def run_multi_task_deepxde_rl_training(
         replay_buffer = collect_all_comet_transitions(
             replay_buffer,
             max_exps_last=params.get("max_exps_last", 200),
+            duration_grater_hours=params.get("duration_grater_hours", 0.07),
             tolerance=runtime.env_params["tolerance"],
             prev_tol=params.get("prev_tol", 0.0),
             use_tol=params.get("use_tol", True),

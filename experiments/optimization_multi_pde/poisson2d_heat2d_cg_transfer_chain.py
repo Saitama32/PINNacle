@@ -221,6 +221,7 @@ def main():
                 "log_key": False,
                 "recompute_chain_rewards": True,
                 "max_exps_last": 200,
+                "duration_grater_hours": 0.0 if task_id == "heat2d_cg" else 0.07,
             },
         })
     rl_agent_params = {
