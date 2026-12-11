@@ -165,8 +165,8 @@ def main():
             "heat2d_ms",
             ms,
             ms_rec,
-            "rlpinn-heat2d-multiscale-tolerance-with-models",
-            0.006643642,
+            "rlpinn-heat2d-multiscale-tolerance-loss-corrected",
+            0.001338,
             False,
             True,
         ),
@@ -221,7 +221,9 @@ def main():
                 "new_tol": new_tol,
                 "log_key": False,
                 "recompute_chain_rewards": True,
+                "set_reward_from_next_loss": True,
                 "max_exps_last": 200,
+                "duration_grater_hours": 0.0,
             },
         })
     rl_agent_params = {
