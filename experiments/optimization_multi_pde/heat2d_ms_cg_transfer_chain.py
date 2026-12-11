@@ -174,7 +174,7 @@ def main():
             "heat2d_cg",
             cg,
             cg_rec,
-            "rlpinn-heat-2d-cg-tolerance",
+            "rlpinn-heat-2d-cg-tolerance-corrected",
             0.02614,
             False,
             True,
