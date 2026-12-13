@@ -24,6 +24,14 @@ while [[ $# -gt 0 ]]; do
             EXP_KEY_2="$2"
             shift 2
             ;;
+        --step-1)
+            STEP_1="$2"
+            shift 2
+            ;;
+        --step-2)
+            STEP_2="$2"
+            shift 2
+            ;;
         *)
             echo "Unknown argument: $1"
             exit 1
@@ -38,6 +46,8 @@ echo "Detected GPUs: $NUM_GPUS"
 echo "log_key: $LOG_KEY"
 echo "exp_key_1: $EXP_KEY_1"
 echo "exp_key_2: $EXP_KEY_2"
+echo "step_1: $STEP_1"
+echo "step_2: $STEP_2"
 
 if [ "$NUM_GPUS" -eq 0 ]; then
     echo "No CUDA devices found. Exiting."
