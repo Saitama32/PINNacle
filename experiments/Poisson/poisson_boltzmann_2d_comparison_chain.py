@@ -91,6 +91,7 @@ def main(seed_override=None):
     parser.add_argument("--name", type=str, default="poisson_boltzmann2d_rl")
     parser.add_argument("--device", type=str, default="0")  # "cpu" or cuda index
     parser.add_argument("--seed", type=int, default=1234)
+    parser.add_argument("--seeds", type=str, default="")
 
     # модель/обычный train
     parser.add_argument("--hidden-layers", type=str, default="100*5")
@@ -278,6 +279,11 @@ def main(seed_override=None):
 if __name__ == "__main__":
     # список сидов для экспериментов
     seeds = [123, 234, 345, 456, 567, 678, 789, 890, 901, 1012]   # можно расширить список
+    seed_parser = argparse.ArgumentParser(add_help=False)
+    seed_parser.add_argument("--seeds", type=str, default="")
+    seed_arg = seed_parser.parse_known_args()[0].seeds
+    if seed_arg:
+        seeds = [int(seed.strip()) for seed in seed_arg.split(",")]
 
     for seed in seeds:
         print(f"\n🔹 Запуск эксперимента с seed = {seed}")

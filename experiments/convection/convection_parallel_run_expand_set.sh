@@ -8,6 +8,7 @@ EXP_KEY_1="7cb70254b82349c48ee19af951694f3d"
 STEP_1=1000
 EXP_KEY_2="bc6c3529542b415c885b06c2265ff1ea"
 STEP_2=1000
+SEEDS=""
 BETA_1=50.0
 BETA_2=50.0
 
@@ -42,6 +43,10 @@ while [[ $# -gt 0 ]]; do
             STEP_2="$2"
             shift 2
             ;;
+        --seeds)
+            SEEDS="$2"
+            shift 2
+            ;;
         *)
             echo "Unknown argument: $1"
             exit 1
@@ -58,6 +63,7 @@ echo "exp_key_1: $EXP_KEY_1"
 echo "exp_key_2: $EXP_KEY_2"
 echo "step_1: $STEP_1"
 echo "step_2: $STEP_2"
+echo "seeds: $SEEDS"
 echo "beta_1: $BETA_1"
 echo "beta_2: $BETA_2"
 
@@ -68,12 +74,12 @@ fi
 
 if [ "$NUM_GPUS" -eq 1 ]; then
     echo "Launching 2 processes on a single GPU..."
-    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_1" --model_step "$STEP_1" --beta "$BETA_1" &
-    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_2" --model_step "$STEP_2" --beta "$BETA_2" &
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_1" --model_step "$STEP_1" --beta "$BETA_1" --seeds "$SEEDS" &
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_2" --model_step "$STEP_2" --beta "$BETA_2" --seeds "$SEEDS" &
 else
     echo "Launching one process per GPU on first two GPUs..."
-    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_1" --model_step "$STEP_1" --beta "$BETA_1" &
-    CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_2" --model_step "$STEP_2" --beta "$BETA_2" &
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_1" --model_step "$STEP_1" --beta "$BETA_1" --seeds "$SEEDS" &
+    CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" --log_key "$LOG_KEY" --exp_key "$EXP_KEY_2" --model_step "$STEP_2" --beta "$BETA_2" --seeds "$SEEDS" &
 fi
 
 wait
