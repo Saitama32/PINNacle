@@ -1,4 +1,6 @@
+import torch
 import torch.nn as nn
+from torch.utils.checkpoint import checkpoint
 
 
 class ConvEncoder(nn.Module):
@@ -8,10 +10,33 @@ class ConvEncoder(nn.Module):
         hidden_dim=128,
         normalization="batchnorm",
         group_norm_groups=8,
+        residual_maps=False,
+        residual_grid_shape=None,
     ):
         super().__init__()
         self.hidden_dim = hidden_dim
         self.feature_dim = 128
+        self.residual_grid_shape = tuple(residual_grid_shape) if residual_grid_shape is not None else None
+        self.map_encoder = None
+        if residual_maps:
+            # Four loss channels + normalized x,t + PDE/BC masks per point.
+            self.map_encoder = nn.Sequential(
+                nn.Linear(in_channels + 4, 32), nn.ReLU(),
+                nn.Linear(32, 16), nn.ReLU())
+            if self.residual_grid_shape is not None:
+                if len(self.residual_grid_shape) != 2 or any(
+                    not isinstance(n, int) or n < 2 for n in self.residual_grid_shape
+                ):
+                    raise ValueError("Residual grid requires two integer dimensions >= 2.")
+                self.map_encoder = nn.Sequential(
+                    nn.Conv2d(in_channels + 4, 16, kernel_size=3, padding=1),
+                    nn.ReLU(),
+                    nn.Conv2d(16, 32, kernel_size=3, padding=1),
+                    nn.ReLU(),
+                    nn.AdaptiveAvgPool2d((2, 2)),
+                    nn.Flatten(), nn.Linear(32 * 2 * 2, 32), nn.ReLU(),
+                )
+            in_channels = 32
         self.normalization = str(normalization).lower().replace("_", "")
         self.group_norm_groups = int(group_norm_groups)
         if self.normalization not in {"batchnorm", "groupnorm"}:
@@ -58,6 +83,15 @@ class ConvEncoder(nn.Module):
 
         self._init_weights()
 
+    def _encode_points(self, points):
+        if self.residual_grid_shape is not None:
+            # Flattened cells follow (x, t) row-major order from the evaluator.
+            maps = points.transpose(1, 2).reshape(
+                points.shape[0], points.shape[2], *self.residual_grid_shape)
+            return self.map_encoder(maps)
+        features = self.map_encoder(points)
+        return torch.cat((features.mean(dim=1), features.amax(dim=1)), dim=-1)
+
     def _make_norm(self, batch_norm_cls, channels):
         if self.normalization == "batchnorm":
             return batch_norm_cls(channels)
@@ -91,6 +125,25 @@ class ConvEncoder(nn.Module):
             raise ValueError(
                 f"Expected state tensor with shape (B, C, *spatial_dims), got {tuple(x.shape)}"
             )
+
+        if self.map_encoder is not None:
+            if x.dim() != 5 or x.shape[1] != 8:
+                raise ValueError("Expected (B, 8, latent_x, latent_y, collocation_points).")
+            b, c, lx, ly, n = x.shape
+            if self.residual_grid_shape is not None:
+                h, w = self.residual_grid_shape
+                if n != h * w:
+                    raise ValueError(f"Expected {h * w} residual cells, got {n}.")
+            # Encode each task-domain map before convolving the latent grid.
+            maps = x.permute(0, 2, 3, 4, 1).reshape(b * lx * ly, n, c)
+            encoded = []
+            for chunk in maps.split(128 if self.residual_grid_shape is not None else 8, dim=0):
+                if self.training and torch.is_grad_enabled():
+                    features = checkpoint(self._encode_points, chunk, use_reentrant=False)
+                else:
+                    features = self._encode_points(chunk)
+                encoded.append(features)
+            x = torch.cat(encoded).reshape(b, lx, ly, 32).permute(0, 3, 1, 2)
 
         spatial_ndim = x.dim() - 2
         if spatial_ndim == 1:
@@ -143,6 +196,8 @@ class DQN_optim(nn.Module):
         hidden_dim=128,
         normalization="batchnorm",
         group_norm_groups=8,
+        residual_maps=False,
+        residual_grid_shape=None,
     ):
         super().__init__()
         self.encoder = ConvEncoder(
@@ -150,6 +205,8 @@ class DQN_optim(nn.Module):
             hidden_dim=hidden_dim,
             normalization=normalization,
             group_norm_groups=group_norm_groups,
+            residual_maps=residual_maps,
+            residual_grid_shape=residual_grid_shape,
         )
         self.head = DuelingHead(hidden_dim, optim_n)
         self.fc_optim_class = self.head.fc_out_adv

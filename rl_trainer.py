@@ -57,7 +57,13 @@ def get_state_shape(loss_surface_params):
 
     coords = torch.arange(min_x, max_x + step_size, step_size)
 
-    return (len(coords),) * latent_dim
+    shape = (len(coords),) * latent_dim
+    if loss_surface_params.get("residual_maps", False):
+        grid_shape = loss_surface_params.get("residual_grid_shape")
+        point_count = (int(np.prod(grid_shape)) if grid_shape is not None
+                       else len(loss_surface_params["residual_map_points"]["train_x"]))
+        shape += (point_count,)
+    return shape
 
 
 def _serialize_solver_models(solver_models):
@@ -475,6 +481,8 @@ def run_deepxde_rl_training(
     rl_agent = DQNAgent(n_observation,
                         n_action,
                         optimizer_dict=optimizers_dict,
+                        residual_maps=loss_surface_params.get("residual_maps", False),
+                        residual_grid_shape=loss_surface_params.get("residual_grid_shape"),
                         memory_size=rl_agent_params["rl_buffer_size"],
                         gamma=rl_agent_params["gamma"],
                         lr=rl_agent_params["lr"],
@@ -518,20 +526,28 @@ def run_deepxde_rl_training(
     state_shape = get_state_shape(loss_surface_params)
     def zero_state():
         z = torch.zeros(state_shape, device=device)
-        return {"loss_total": z.clone(), "loss_oper": z.clone(), "loss_bnd": z.clone()}
+        state = {"loss_total": z.clone(), "loss_oper": z.clone(), "loss_bnd": z.clone()}
+        if env.point_features is not None:
+            state["point_features"] = env.point_features
+        return state
     
-    rl_agent.replay_buffer = collect_all_comet_transitions(rl_agent.replay_buffer, max_exps_last=rl_agent_params.get("max_exps_last", 200), tolerance = rl_agent_params["tolerance"],
-                                                           prev_tol= rl_agent_params["prev_tol"], use_tol = rl_agent_params["use_tol"], new_tol = rl_agent_params["new_tol"],
-                                                           use_log_state=rl_agent_params["log_key"], 
-                                                           proj_name=rl_agent_params["proj_name"],
-                                                           reset_success_done_to_failure=rl_agent_params.get("reset_success_done_to_failure", False),
-                                                           recompute_chain_rewards=rl_agent_params.get("recompute_chain_rewards", False),
-                                                           set_reward_from_next_loss=rl_agent_params.get("set_reward_from_next_loss", False),
-                                                           recover_current_loss_from_solver_models=rl_agent_params.get("recover_current_loss_from_solver_models", False),
-                                                           dde_pde_model=rl_agent_params.get("dde_pde_model", loss_surface_params.get("dde_pde_model")))
+    # Legacy Comet transitions have scalar surfaces, not residual maps.
+    if loss_surface_params.get("residual_maps", False):
+        print("Residual maps: starting with an empty replay buffer; legacy offline pretraining disabled.")
+    else:
+        rl_agent.replay_buffer = collect_all_comet_transitions(rl_agent.replay_buffer, max_exps_last=rl_agent_params.get("max_exps_last", 200), tolerance = rl_agent_params["tolerance"],
+                                                               prev_tol= rl_agent_params["prev_tol"], use_tol = rl_agent_params["use_tol"], new_tol = rl_agent_params["new_tol"],
+                                                               use_log_state=rl_agent_params["log_key"],
+                                                               proj_name=rl_agent_params["proj_name"],
+                                                               reset_success_done_to_failure=rl_agent_params.get("reset_success_done_to_failure", False),
+                                                               recompute_chain_rewards=rl_agent_params.get("recompute_chain_rewards", False),
+                                                               set_reward_from_next_loss=rl_agent_params.get("set_reward_from_next_loss", False),
+                                                               recover_current_loss_from_solver_models=rl_agent_params.get("recover_current_loss_from_solver_models", False),
+                                                               dde_pde_model=rl_agent_params.get("dde_pde_model", loss_surface_params.get("dde_pde_model")))
     _log_replay_action_diagnostics(rl_agent)
 
-    offline_pretrain_steps = int(rl_agent_params.get("offline_pretrain_steps", 0))
+    offline_pretrain_steps = (0 if loss_surface_params.get("residual_maps", False)
+                              else int(rl_agent_params.get("offline_pretrain_steps", 0)))
     offline_pretrain_iters = int(rl_agent_params.get("offline_pretrain_iters", 5))
     if offline_pretrain_steps > 0:
         if len(rl_agent.replay_buffer) < rl_agent.batch_size:

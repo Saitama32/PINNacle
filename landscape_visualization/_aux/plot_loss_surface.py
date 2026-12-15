@@ -50,6 +50,7 @@ class PlotLossSurface:
                  latent_dim: int = 2,
                  colorFromGridOnly: bool = True,
                  img_dir: str = None,
+                 residual_maps=False, residual_map_points=None, residual_grid_shape=None,
                  dde_pde_model = None
                  ):
 
@@ -112,6 +113,14 @@ class PlotLossSurface:
         self.dde_pde_model, loss_weights = dde_pde_model()
 
         self.dde_pde_model.compile(torch.optim.Adam(self.dde_pde_model.net.parameters(), lr=0.001), loss_weights=loss_weights)
+        self.residual_maps = residual_maps
+        self.residual_evaluator = None
+        if residual_maps:
+            if latent_dim != 2:
+                raise ValueError("Residual-map states currently require a 2D latent landscape.")
+            from landscape_visualization._aux.residual_maps import ResidualMapEvaluator
+            self.residual_evaluator = ResidualMapEvaluator(
+                self.dde_pde_model, residual_map_points, grid_shape=residual_grid_shape)
         self.states_dict = {}
         self.counter = 1
 
@@ -211,7 +220,8 @@ class PlotLossSurface:
             self.dde_pde_model.net.load_state_dict(model_repopulated.state_dict())
 
             # 2) считаем лоссы через DeepXDE
-            loss_dict = loss_compute.evaluate(save_graph=False)
+            loss_dict = (self.residual_evaluator.evaluate() if self.residual_maps
+                         else loss_compute.evaluate(save_graph=False))
 
             for loss_type in self.loss_types:
                 losses_dict[loss_type].append(loss_dict[loss_type])
@@ -304,7 +314,8 @@ class PlotLossSurface:
 
         grid_losses = self.compute_losses(rec_grid_models)
         for loss_type in self.loss_types:
-                grid_losses[loss_type] = grid_losses[loss_type].view(grid_meshes[0].shape)
+                grid_losses[loss_type] = grid_losses[loss_type].view(
+                    *grid_meshes[0].shape, *grid_losses[loss_type].shape[1:])
 
         return grid_losses, grid_meshes, rec_grid_models
 
@@ -561,8 +572,11 @@ class PlotLossSurface:
         
         for loss_type in self.loss_types: 
             self.loss_type = loss_type
-            self.plotting(trajectory_losses[loss_type], original_trajectory_losses[loss_type], trajectory_coordinates,
-                      grid_losses[loss_type], grid_xx, grid_yy, rec_grid_models)
+            def scalar_loss(value):
+                return value.sum(dim=-1) if self.residual_maps else value
+            self.plotting(scalar_loss(trajectory_losses[loss_type]),
+                          scalar_loss(original_trajectory_losses[loss_type]), trajectory_coordinates,
+                          scalar_loss(grid_losses[loss_type]), grid_xx, grid_yy, rec_grid_models)
 
     def save_equation_loss_surface(self, log_key: bool = False):
         """save_low_dimensional_loss_surface.
@@ -601,6 +615,10 @@ class PlotLossSurface:
                 raw_state['grid_xx'] = grid_meshes[0]
             if self.latent_dim >= 2:
                 raw_state['grid_yy'] = grid_meshes[1]
+            if self.residual_maps:
+                raw_state['point_features'] = self.residual_evaluator.point_features
+                raw_state['collocation_points'] = self.residual_evaluator.X
+                raw_state['residual_grid_shape'] = self.residual_evaluator.grid_shape
 
             self.states_dict[loss_type] = raw_state
 
@@ -612,4 +630,6 @@ class PlotLossSurface:
             else:
                 raw_states_dict[loss_type] = raw_state['grid_losses']
 
+        if self.residual_maps:
+            raw_states_dict["point_features"] = self.residual_evaluator.point_features
         return raw_states_dict

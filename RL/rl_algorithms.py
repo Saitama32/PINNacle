@@ -37,10 +37,12 @@ class DQNAgent:
                  train_all_suffixes: bool = False,
                  network_normalization: str = "batchnorm",
                  group_norm_groups: int = 8,
-                 model_snapshot_dir="rl_model_snapshots",
+                 model_snapshot_dir="rl_model_snapshots", residual_maps=False, residual_grid_shape=None,
                  soft_watkins_lambda: float = 0.95,
                  soft_watkins_kappa: float = 0.7,
                  soft_watkins_seq_len: int = 12):
+        self.residual_maps = residual_maps
+        self.residual_grid_shape = residual_grid_shape
         self.n_observation = n_observation
         self.n_action = n_action
         self.gamma = gamma
@@ -161,6 +163,8 @@ class DQNAgent:
             len(self.i2opt),
             normalization=self.network_normalization,
             group_norm_groups=self.group_norm_groups,
+            residual_maps=self.residual_maps,
+            residual_grid_shape=self.residual_grid_shape,
         ).to(device)
         self.model_params = DQN_params(self.optimizer_dict).to(device)
         # if self.exp is not None:
@@ -191,6 +195,8 @@ class DQNAgent:
             len(self.i2opt),
             normalization=self.network_normalization,
             group_norm_groups=self.group_norm_groups,
+            residual_maps=self.residual_maps,
+            residual_grid_shape=self.residual_grid_shape,
         ).to(self.device)
         self.target_model_params = DQN_params(self.optimizer_dict).to(self.device)
         for param in self.target_model_optim.parameters():
@@ -255,6 +261,12 @@ class DQNAgent:
             delta = torch.zeros_like(total)
 
         x = torch.stack((total, oper, bnd, delta), dim=0)   # (4,26,26)
+        if self.residual_maps:
+            features = st['point_features'].to(self.device)
+            if features.shape != (total.shape[-1], 4):
+                raise ValueError("Point coordinates/masks must match residual rows.")
+            features = features.T[:, None, None, :].expand(-1, *total.shape)
+            x = torch.cat((x, features), dim=0)
         return x
 
     def _get_param_act_idx(self, action_i, pname):
@@ -1085,13 +1097,7 @@ class DQNAgent:
     # Action function stub
     def select_greedy_action(self, state):
         """Select greedily without epsilon sampling or advancing steps_done."""
-        delta = state.get("delta", torch.zeros_like(state["loss_total"]))
-        state_tensor = torch.stack([
-            state["loss_total"],
-            state["loss_oper"],
-            state["loss_bnd"],
-            delta,
-        ], dim=0).to(self.device).unsqueeze(0)
+        state_tensor = self._stack_state(state).unsqueeze(0)
 
         with self._evaluation_mode(
             self.model_optim, self.model_params
@@ -1113,20 +1119,7 @@ class DQNAgent:
     def select_action(self, state):
 
         # собрать 4-канальное состояние
-        if "delta" not in state:
-            delta = torch.zeros_like(state["loss_total"])
-        else:
-            delta = state["delta"]
-
-        state_tensor = torch.stack([
-            state["loss_total"],
-            state["loss_oper"],
-            state["loss_bnd"],
-            delta
-        ], dim=0).to(self.device)
-
-        # сделать батч: (1,4,26,26)
-        state_tensor = state_tensor.unsqueeze(0)
+        state_tensor = self._stack_state(state).unsqueeze(0)
 
         # eps-greedy
         sample = random.random()

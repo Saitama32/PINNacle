@@ -47,6 +47,16 @@ class EnvRLOptimizer(gym.Env):
         self.AE_train_params = AE_train_params
         self.loss_surface_params = loss_surface_params or {}
         self.state_type = self.loss_surface_params.get("state_type", "loss_surface")
+        self.point_features = None
+        if self.loss_surface_params.get("residual_maps", False):
+            from landscape_visualization._aux.residual_maps import ResidualMapEvaluator
+            point_model, _ = self.loss_surface_params["dde_pde_model"]()
+            evaluator = ResidualMapEvaluator(
+                point_model, self.loss_surface_params.get("residual_map_points"),
+                grid_shape=self.loss_surface_params.get("residual_grid_shape"))
+            self.loss_surface_params["residual_map_points"] = evaluator.points
+            self.point_features = evaluator.point_features
+
         self.equation_params = equation_params
         self.callbacks = callbacks
         self.n_save_models = n_save_models
@@ -227,6 +237,8 @@ class EnvRLOptimizer(gym.Env):
             self.loss_surface_params['AE_model'] = AEmodel
 
             self.plot_loss_surface = PlotLossSurface(**self.loss_surface_params)
+            if self.loss_surface_params.get("residual_maps", False):
+                self.loss_surface_params["residual_map_points"] = self.plot_loss_surface.residual_evaluator.points
             self.plot_loss_surface.counter = self.counter
 
             # 1) next_state and current raw loss.
@@ -251,7 +263,8 @@ class EnvRLOptimizer(gym.Env):
 
         # 2) delta.
         if self._prev_state is not None and "loss_total" in self.raw_states_dict and "loss_total" in self._prev_state:
-            raw_delta = self.raw_states_dict["loss_total"] - self._prev_state["loss_total"]
+            current_total = self.raw_states_dict["loss_total"]
+            raw_delta = current_total - self._prev_state["loss_total"].to(current_total.device)
             delta = torch.sign(raw_delta) * torch.log1p(torch.abs(raw_delta))
             delta = delta / (delta.abs().max() + 1e-6)
             delta = delta.clamp(-1, 1)
