@@ -19,7 +19,7 @@ _bootstrap_args, _ = _bootstrap_parser.parse_known_args()
 beta_label = f"{_bootstrap_args.beta:g}"
 
 experiment = start_comet_experiment(
-    project_name=f"rlpinn-convection-beta{beta_label}-tolerance-expand-set",
+    project_name=f"rlpinn-convection-beta{beta_label}-tolerance-residual-maps",
 )
 experiment.log_parameters(
     {
@@ -212,7 +212,7 @@ def main():
         "colorFromGridOnly": True,
         "img_dir": "",
         "dde_pde_model": get_model_rec,
-        "residual_maps": args.residual_maps,
+        "residual_maps": True,
         "residual_grid_shape": (10, 10),
     }
 
