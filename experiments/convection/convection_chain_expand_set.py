@@ -94,6 +94,8 @@ def main():
 
     parser.add_argument("--n-trajectories", type=int, default=1000)
     parser.add_argument("--n-steps-max", type=int, default=1000)
+    parser.add_argument("--residual-maps", action="store_true",
+                        help="Use a weighted 10x10 residual map at every latent grid point.")
     parser.add_argument("--state-h", type=int, default=26)
     parser.add_argument("--state-w", type=int, default=26)
     parser.add_argument("--n-save-models", type=int, default=10)
@@ -210,6 +212,8 @@ def main():
         "colorFromGridOnly": True,
         "img_dir": "",
         "dde_pde_model": get_model_rec,
+        "residual_maps": args.residual_maps,
+        "residual_grid_shape": (10, 10),
     }
 
     rl_agent_params = {
@@ -252,6 +256,8 @@ def main():
             "t_min": args.t_min,
             "t_max": args.t_max,
             "hidden_layers": args.hidden_layers,
+            "residual_maps": args.residual_maps,
+            "residual_grid_shape": (10, 10) if args.residual_maps else None,
         }
     )
 

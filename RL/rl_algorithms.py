@@ -31,7 +31,9 @@ class DQNAgent:
                  epsilon_decay=0.995, epsilon_min=0.01, memory_size=50000, batch_size=128, n_transitions_reinit = 2000, per_alpha =  0.6, per_beta0 = 0.4, device='cpu', exp=None,
                  warmup_updates: int = 30, recalc_batch_size: int = 32, success_frac = 0.2,
                  include_terminal_starts: bool = False,
-                 model_snapshot_dir="rl_model_snapshots"):
+                 model_snapshot_dir="rl_model_snapshots", residual_maps=False, residual_grid_shape=None):
+        self.residual_maps = residual_maps
+        self.residual_grid_shape = residual_grid_shape
         self.n_observation = n_observation
         self.n_action = n_action
         self.gamma = gamma
@@ -113,8 +115,8 @@ class DQNAgent:
         if self.exp is not None:
             self.exp.log_parameters(epsilon_and_warmap_params)
 
-        self.model_optim = DQN_optim(len(self.i2opt)).to(device)
-        self.model_params = DQN_params(self.optimizer_dict).to(device)
+        self.model_optim = DQN_optim(len(self.i2opt), residual_maps=self.residual_maps, residual_grid_shape=self.residual_grid_shape).to(device)
+        self.model_params = DQN_params(self.optimizer_dict, residual_maps=self.residual_maps, residual_grid_shape=self.residual_grid_shape).to(device)
         # if self.exp is not None:
         #     watch(self.model_optim, log_step_interval = 200)
         #     watch(self.model_params, log_step_interval = 200)
@@ -125,8 +127,8 @@ class DQNAgent:
         self.optimizer_params = optim.Adam(self.model_params.parameters(), lr=lr)
 
     def reinit_target(self):
-        self.target_model_optim = DQN_optim(len(self.i2opt)).to(self.device)
-        self.target_model_params = DQN_params(self.optimizer_dict).to(self.device)
+        self.target_model_optim = DQN_optim(len(self.i2opt), residual_maps=self.residual_maps, residual_grid_shape=self.residual_grid_shape).to(self.device)
+        self.target_model_params = DQN_params(self.optimizer_dict, residual_maps=self.residual_maps, residual_grid_shape=self.residual_grid_shape).to(self.device)
         for param in self.target_model_optim.parameters():
             param.requires_grad = False
         for param in self.target_model_params.parameters():
@@ -189,6 +191,12 @@ class DQNAgent:
             delta = torch.zeros_like(total)
 
         x = torch.stack((total, oper, bnd, delta), dim=0)   # (4,26,26)
+        if self.residual_maps:
+            features = st['point_features'].to(self.device)
+            if features.shape != (total.shape[-1], 4):
+                raise ValueError("Point coordinates/masks must match residual rows.")
+            features = features.T[:, None, None, :].expand(-1, *total.shape)
+            x = torch.cat((x, features), dim=0)
         return x
 
     def _get_param_act_idx(self, action_i, pname):
@@ -731,20 +739,7 @@ class DQNAgent:
     def select_action(self, state):
 
         # собрать 4-канальное состояние
-        if "delta" not in state:
-            delta = torch.zeros_like(state["loss_total"])
-        else:
-            delta = state["delta"]
-
-        state_tensor = torch.stack([
-            state["loss_total"],
-            state["loss_oper"],
-            state["loss_bnd"],
-            delta
-        ], dim=0).to(self.device)
-
-        # сделать батч: (1,4,26,26)
-        state_tensor = state_tensor.unsqueeze(0)
+        state_tensor = self._stack_state(state).unsqueeze(0)
 
         # eps-greedy
         sample = random.random()

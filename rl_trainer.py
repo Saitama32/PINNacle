@@ -56,7 +56,13 @@ def get_state_shape(loss_surface_params):
 
     coords = torch.arange(min_x, max_x + step_size, step_size)
 
-    return (len(coords),) * latent_dim
+    shape = (len(coords),) * latent_dim
+    if loss_surface_params.get("residual_maps", False):
+        grid_shape = loss_surface_params.get("residual_grid_shape")
+        point_count = (int(np.prod(grid_shape)) if grid_shape is not None
+                       else len(loss_surface_params["residual_map_points"]["train_x"]))
+        shape += (point_count,)
+    return shape
 
 
 def _serialize_solver_models(solver_models):
@@ -340,6 +346,8 @@ def run_deepxde_rl_training(
     rl_agent = DQNAgent(n_observation,
                         n_action,
                         optimizer_dict=optimizers_dict,
+                        residual_maps=loss_surface_params.get("residual_maps", False),
+                        residual_grid_shape=loss_surface_params.get("residual_grid_shape"),
                         memory_size=rl_agent_params["rl_buffer_size"],
                         gamma=rl_agent_params["gamma"],
                         lr=rl_agent_params["lr"],
@@ -356,7 +364,10 @@ def run_deepxde_rl_training(
     state_shape = get_state_shape(loss_surface_params)
     def zero_state():
         z = torch.zeros(state_shape, device=device)
-        return {"loss_total": z.clone(), "loss_oper": z.clone(), "loss_bnd": z.clone()}
+        state = {"loss_total": z.clone(), "loss_oper": z.clone(), "loss_bnd": z.clone()}
+        if env.point_features is not None:
+            state["point_features"] = env.point_features
+        return state
     
     # rl_agent.replay_buffer = collect_all_comet_transitions(rl_agent.replay_buffer, max_exps_last=500, tolerance = rl_agent_params["tolerance"],
     #                                                        prev_tol= rl_agent_params["prev_tol"], use_tol = rl_agent_params["use_tol"], new_tol = rl_agent_params["new_tol"],
