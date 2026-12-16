@@ -15,16 +15,23 @@ fi
 
 if [ "$NUM_GPUS" -eq 1 ]; then
     echo "Starting 2 processes on GPU 0..."
-    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --beta "$BETA" &
-    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --beta "$BETA" &
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --name reaction_diffusion_gpu0_a &
+    pid1=$!
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --name reaction_diffusion_gpu0_b &
+    pid2=$!
 elif [ "$NUM_GPUS" -ge 2 ]; then
     echo "Starting 1 process on each of the first 2 GPUs..."
-    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --beta "$BETA" &
-    CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" --beta "$BETA" &
+    CUDA_VISIBLE_DEVICES=0 python "$SCRIPT" --name reaction_diffusion_gpu0 &
+    pid1=$!
+    CUDA_VISIBLE_DEVICES=1 python "$SCRIPT" --name reaction_diffusion_gpu1 &
+    pid2=$!
 else
     echo "Unexpected GPU count: $NUM_GPUS"
     exit 1
 fi
 
-wait
+status=0
+wait "$pid1" || status=1
+wait "$pid2" || status=1
 echo "All processes finished."
+exit "$status"
