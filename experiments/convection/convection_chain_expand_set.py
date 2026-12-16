@@ -10,7 +10,7 @@ sys.path.append(project_root)
 from comet_config import start_comet_experiment
 
 experiment = start_comet_experiment(
-    project_name="rlpinn-convection-beta50-optimization_expand_set",
+    project_name="rlpinn-convection-beta50-optimization_upgrade_state",
 )
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
@@ -73,7 +73,7 @@ def main():
     parser.add_argument("--device", type=str, default="0")
     parser.add_argument("--seed", type=int, default=1234)
 
-    parser.add_argument("--hidden-layers", type=str, default="50*5")
+    parser.add_argument("--hidden-layers", type=str, default="100*5")
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--plot-every", type=int, default=2000)
@@ -202,7 +202,7 @@ def main():
         "colorFromGridOnly": True,
         "img_dir": "",
         "dde_pde_model": get_model_rec,
-        "residual_maps": args.residual_maps,
+        "residual_maps": True,
         "residual_grid_shape": (10, 10),
     }
 
@@ -232,7 +232,7 @@ def main():
         "lr": args.lr,
         "exp": experiment,
         "log_key": False,
-        "proj_name": "rlpinn-convection-beta50-tolerance-expand-set",
+        "proj_name": "rlpinn-convection-beta50-tolerance-residual-maps",
     }
 
     experiment.log_parameters(
@@ -244,8 +244,8 @@ def main():
             "t_min": args.t_min,
             "t_max": args.t_max,
             "hidden_layers": args.hidden_layers,
-            "residual_maps": args.residual_maps,
-            "residual_grid_shape": (10, 10) if args.residual_maps else None,
+            "residual_maps": loss_surface_params["residual_maps"],
+            "residual_grid_shape": loss_surface_params["residual_grid_shape"] if loss_surface_params["residual_maps"] else None,
         }
     )
 

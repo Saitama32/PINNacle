@@ -679,6 +679,39 @@ def add_loss_reward_to_non_terminal_transitions(entries, loss_key="loss_total"):
     return entries
 
 
+def _state_matches_expected(state, expected=None, residual_maps=False):
+    """Check compatibility before mixing experiment blocks in one buffer."""
+    if not isinstance(state, dict):
+        return False
+    total = state.get('loss_total')
+    if not torch.is_tensor(total):
+        return False
+    features = state.get('point_features')
+    if residual_maps:
+        if (total.ndim != 3 or not torch.is_tensor(features)
+                or features.shape != (total.shape[-1], 4)
+                or not torch.isfinite(features).all()):
+            return False
+    elif features is not None:
+        return False
+    target_shape = expected['loss_total'].shape if expected is not None else total.shape
+    for key in ('loss_total', 'loss_oper', 'loss_bnd'):
+        value = state.get(key)
+        if not torch.is_tensor(value) or value.shape != target_shape or not torch.isfinite(value).all():
+            return False
+    delta = state.get('delta')
+    if delta is not None and (not torch.is_tensor(delta) or delta.shape != target_shape or not torch.isfinite(delta).all()):
+        return False
+    if expected is None:
+        return True
+    features, reference = state.get('point_features'), expected.get('point_features')
+    if reference is None:
+        return features is None
+    return (torch.is_tensor(features) and features.shape == reference.shape
+            and bool(torch.isfinite(features).all())
+            and torch.allclose(features[:, :2].cpu(), reference[:, :2].cpu(), atol=1e-6, rtol=1e-6))
+
+
 def collect_all_comet_transitions(
     replay_buffer=None,
     max_exps_last=10,
@@ -697,6 +730,8 @@ def collect_all_comet_transitions(
     set_reward_from_next_loss=False,
     recover_current_loss_from_solver_models=False,
     dde_pde_model=None,
+    expected_state=None,
+    residual_maps=False,
 ) -> PrioritizedReplayBuffer:
     """Собирает все переходы из не-crashed экспериментов проекта и возвращает заполненный PrioritizedReplayBuffer."""
     print("🔍 Получаем эксперименты из Comet...")
@@ -787,6 +822,12 @@ def collect_all_comet_transitions(
         if not transitions:
             continue
 
+        if not all(
+            _state_matches_expected(tr.get(key), expected_state, residual_maps=residual_maps)
+            for tr in transitions for key in ('state', 'next_state')
+        ):
+            print(f"Skipping replay block {block_index}: incompatible state shape or coordinates")
+            continue
         block_entries = _process_loaded_transition_block(
             transitions,
             tolerance=tolerance,
@@ -1125,7 +1166,7 @@ def _apply_log_transform_to_state_dict_noextra(state_dict, keys=None, eps=1e-12)
     if keys is None:
         keys = [
             k for k, v in state_dict.items()
-            if torch.is_tensor(v) or isinstance(v, (int, float))
+            if k != "point_features" and (torch.is_tensor(v) or isinstance(v, (int, float)))
         ]
 
     for k in keys:
