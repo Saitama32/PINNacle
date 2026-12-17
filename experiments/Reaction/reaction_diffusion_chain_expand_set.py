@@ -11,7 +11,7 @@ from comet_config import start_comet_experiment
 nu = 0.01
 rho = 20.0
 experiment = start_comet_experiment(
-    project_name=f"rlpinn-reaction-diffusion-nu{nu}-rho{rho}-optimization-expand-set-v2",
+    project_name=f"rlpinn-reaction-diffusion-nu{nu}-rho{rho}-optimization-expand-set-upgrade-state",
 )
 
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
@@ -211,6 +211,8 @@ def main():
         "colorFromGridOnly": True,
         "img_dir": "",
         "dde_pde_model": get_model_rec,
+        "residual_maps": True,
+        "residual_grid_shape": (10, 10),
     }
     rl_agent_params = {
         "n_save_models": args.n_save_models,
@@ -265,7 +267,7 @@ def main():
         "lr": args.lr,
         "exp": experiment,
         "log_key": False,
-        "proj_name": "rlpinn-reaction-diffusion-nu0-01-rho20-0-tolerance-expand-set",
+        "proj_name": "rlpinn-reaction-diffusion-nu0-01-rho20-0-tolerance-residual-maps",
     }
     experiment.log_parameters({
         **rl_agent_params,
